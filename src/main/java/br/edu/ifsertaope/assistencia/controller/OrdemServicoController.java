@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import br.edu.ifsertaope.assistencia.comprovante.ComprovanteEmitido;
+import br.edu.ifsertaope.assistencia.comprovante.TipoComprovante;
+import br.edu.ifsertaope.assistencia.comprovante.TipoFormato;
 import br.edu.ifsertaope.assistencia.dto.AlteracaoStatusRequest;
 import br.edu.ifsertaope.assistencia.dto.AtribuicaoTecnicoRequest;
 import br.edu.ifsertaope.assistencia.dto.HistoricoStatusResponse;
@@ -91,5 +94,14 @@ public class OrdemServicoController {
     @Operation(summary = "Consulta o histórico de status em ordem cronológica")
     public List<HistoricoStatusResponse> historico(@PathVariable Long id) {
         return ordemServicoService.historico(id);
+    }
+
+    @GetMapping("/{id}/comprovante")
+    @Operation(summary = "Emite comprovante de abertura, orçamento ou entrega em texto ou HTML (padrão Bridge)")
+    public ResponseEntity<String> comprovante(@PathVariable Long id,
+            @RequestParam TipoComprovante tipo,
+            @RequestParam(defaultValue = "TEXTO") TipoFormato formato) {
+        ComprovanteEmitido comprovante = ordemServicoService.emitirComprovante(id, tipo, formato);
+        return ResponseEntity.ok().contentType(comprovante.tipoConteudo()).body(comprovante.conteudo());
     }
 }

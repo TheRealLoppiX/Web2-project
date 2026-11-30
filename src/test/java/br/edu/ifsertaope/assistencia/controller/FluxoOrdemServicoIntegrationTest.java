@@ -1,6 +1,7 @@
 package br.edu.ifsertaope.assistencia.controller;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -179,6 +181,21 @@ class FluxoOrdemServicoIntegrationTest {
                         contains("AGUARDANDO_ANALISE", "ORCAMENTO_APROVADO", "EM_REPARO", "CONCLUIDO", "ENTREGUE")))
                 .andExpect(jsonPath("$[0].statusAnterior", nullValue()));
 
+        mockMvc.perform(get("/api/ordens-servico/{id}/comprovante", osId).param("tipo", "ENTREGA"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+                .andExpect(content().string(containsString("COMPROVANTE DE ENTREGA")))
+                .andExpect(content().string(containsString("Técnico responsável: João Pereira")))
+                .andExpect(content().string(containsString("Valor total: R$ 150,00")));
+
+        mockMvc.perform(get("/api/ordens-servico/{id}/comprovante", osId)
+                        .param("tipo", "ORCAMENTO")
+                        .param("formato", "HTML"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("<h1>Orçamento</h1>")))
+                .andExpect(content().string(containsString("Cooler obstruído e pasta térmica ressecada.")));
+
         mockMvc.perform(get("/api/ordens-servico")
                         .param("status", "ENTREGUE")
                         .param("clienteId", String.valueOf(clienteId))
@@ -212,6 +229,25 @@ class FluxoOrdemServicoIntegrationTest {
 
         mockMvc.perform(get("/api/ordens-servico/{id}", osId))
                 .andExpect(jsonPath("$.status").value("AGUARDANDO_ANALISE"));
+    }
+
+    @Test
+    void comprovanteDeEntregaExigeOsEntregueEFormatoInvalidoRetorna400() throws Exception {
+        long osId = abrirOs(criarEquipamento(criarCliente("comprovante@email.com")));
+
+        mockMvc.perform(get("/api/ordens-servico/{id}/comprovante", osId).param("tipo", "ABERTURA"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Defeito relatado: Não liga")));
+
+        mockMvc.perform(get("/api/ordens-servico/{id}/comprovante", osId).param("tipo", "ENTREGA"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.mensagem")
+                        .value("O comprovante de entrega só pode ser emitido para OS com status ENTREGUE."));
+
+        mockMvc.perform(get("/api/ordens-servico/{id}/comprovante", osId)
+                        .param("tipo", "ABERTURA")
+                        .param("formato", "PDF"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

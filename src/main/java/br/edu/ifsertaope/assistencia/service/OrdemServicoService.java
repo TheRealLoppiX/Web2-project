@@ -10,6 +10,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import br.edu.ifsertaope.assistencia.comprovante.Comprovante;
+import br.edu.ifsertaope.assistencia.comprovante.ComprovanteEmitido;
+import br.edu.ifsertaope.assistencia.comprovante.TipoComprovante;
+import br.edu.ifsertaope.assistencia.comprovante.TipoFormato;
 import br.edu.ifsertaope.assistencia.dto.AlteracaoStatusRequest;
 import br.edu.ifsertaope.assistencia.dto.AtribuicaoTecnicoRequest;
 import br.edu.ifsertaope.assistencia.dto.HistoricoStatusResponse;
@@ -164,6 +168,13 @@ public class OrdemServicoService {
         return historicoStatusRepository.findByOrdemServicoIdOrderByDataHoraAscIdAsc(id).stream()
                 .map(OrdemServicoMapper::paraResponse)
                 .toList();
+    }
+
+    public ComprovanteEmitido emitirComprovante(Long id, TipoComprovante tipo, TipoFormato formato) {
+        OrdemServico ordemServico = obter(id);
+        Comprovante comprovante = tipo.criar(formato.implementacao());
+        String conteudo = comprovante.gerar(ordemServico, LocalDateTime.now(clock));
+        return new ComprovanteEmitido(conteudo, comprovante.tipoConteudo());
     }
 
     private OrdemServico obter(Long id) {

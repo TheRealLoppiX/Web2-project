@@ -39,7 +39,7 @@ docker compose up -d --build
 ```
 
 Pronto: o primeiro comando cria o arquivo de configuração e o segundo sobe o PostgreSQL e a API. Na primeira vez, a
-imagem da API é construída: o Docker baixa as dependências, compila o projeto e executa os 90 testes automatizados
+imagem da API é construída: o Docker baixa as dependências, compila o projeto e executa os 102 testes automatizados
 (alguns minutos). Se algum teste falhar, a imagem não é criada. Nas próximas vezes, `docker compose up -d` sobe tudo em
 segundos.
 
@@ -118,7 +118,7 @@ docker compose build --no-cache --progress=plain api
 ```
 
 São os testes unitários (JUnit 5 e Mockito) dos services e do enum de transições de status, cobrindo as regras
-RN-01 a RN-10, do login JWT e do Singleton, e os testes de integração com H2 em memória e MockMvc, que percorrem o
+RN-01 a RN-10, do login JWT, do Singleton e do Bridge, e os testes de integração com H2 em memória e MockMvc, que percorrem o
 fluxo cliente → equipamento → OS até `ENTREGUE`, verificam uma transição inválida retornando 422 e as respostas 401 e
 403 por perfil. Os testes não precisam do PostgreSQL nem das variáveis de ambiente.
 
@@ -153,6 +153,7 @@ Todas as listagens são paginadas com os parâmetros `page`, `size` (padrão 20)
 | PATCH | `/api/ordens-servico/{id}/tecnico` | Atribui ou troca o técnico responsável |
 | PATCH | `/api/ordens-servico/{id}/status` | Altera o status da OS |
 | GET | `/api/ordens-servico/{id}/historico` | Histórico de status em ordem cronológica |
+| GET | `/api/ordens-servico/{id}/comprovante?tipo=&formato=` | Comprovante `ABERTURA`, `ORCAMENTO` ou `ENTREGA` em `TEXTO` (padrão) ou `HTML` |
 
 ### Exemplo de fluxo
 
@@ -202,8 +203,81 @@ Ao entrar em `CONCLUIDO` e `ENTREGUE`, as datas de conclusão e de entrega são 
 |--------|------|
 | State | `StatusOrdemServico`: cada status define as transições permitidas e o efeito ao entrar nele |
 | Singleton | `RelogioAssistencia`: instância única (holder idiom, thread-safe) que fornece data e hora no fuso `America/Recife` |
+| Bridge | Pacote `comprovante`: tipos de comprovante (abstração) separados dos formatos de saída (implementação) |
 | Repository | Interfaces `JpaRepository` do Spring Data |
 | DTO | Records de requisição e resposta, separados das entidades JPA |
+
+Os dois padrões estudados em detalhe na atividade da disciplina são o Singleton e o Bridge.
+
+### Singleton
+
+**Classificação:** padrão de criação (GoF).
+
+**Problema:** algumas classes devem ter uma única instância compartilhada por todo o sistema. Aqui, o relógio que
+define "agora" no fuso `America/Recife` não pode variar: se cada parte do código criasse o seu, datas de abertura,
+conclusão, histórico e erros poderiam sair em fusos ou precisões diferentes.
+
+**Funcionamento:** o construtor de `RelogioAssistencia` é privado, então ninguém fora da classe usa `new`. O único
+acesso é `getInstancia()`, que devolve a constante de uma classe interna (`Instancia.UNICA`). A JVM só carrega essa
+classe interna na primeira chamada e garante que a carga acontece uma vez, mesmo com várias threads. Isso é o
+*holder idiom*: inicialização preguiçosa e thread-safe sem `synchronized`.
+
+**Exemplo no projeto:** `ClockConfig` publica `RelogioAssistencia.getInstancia().clock()` como bean `Clock`, injetado em
+`OrdemServicoService` e no `GlobalExceptionHandler`. `RelogioAssistenciaTest` verifica que 100 chamadas concorrentes
+recebem a mesma instância.
+
+**Vantagens:** um ponto único de configuração (fuso e precisão); acesso global controlado; criação preguiçosa e segura
+entre threads.
+
+**Limitações:** é um estado global, o que acopla o código e atrapalha testes. Por isso o projeto não chama
+`getInstancia()` direto nos services: injeta o `Clock`, e os testes trocam por `Clock.fixed`. Ele também viola a
+responsabilidade única (a classe cuida do próprio ciclo de vida) e, em aplicações com vários class loaders ou várias
+JVMs, "único" passa a ser único por class loader. No Spring, todo bean já é singleton por padrão, então o padrão
+clássico só se justifica para objetos usados também fora do contêiner.
+
+### Bridge
+
+**Classificação:** padrão estrutural (GoF).
+
+**Problema:** quando algo varia em duas dimensões independentes, a herança gera uma classe por combinação. Os
+comprovantes da OS variam no **tipo** (abertura, orçamento, entrega) e no **formato** (texto, HTML). Com herança pura
+seriam `AberturaTexto`, `AberturaHtml`, `OrcamentoTexto`… (3 × 2 = 6 classes), e um formato novo, como PDF, exigiria
+mais três.
+
+**Funcionamento:** o padrão separa as duas hierarquias e liga uma à outra por composição, que é a "ponte":
+
+| Papel no Bridge | Classe |
+|-----------------|--------|
+| Abstração | `Comprovante` (decide *o que* aparece: cabeçalho, cliente, equipamento) |
+| Abstrações refinadas | `ComprovanteAbertura`, `ComprovanteOrcamento`, `ComprovanteEntrega` |
+| Implementação | interface `FormatoComprovante` (sabe *como* desenhar seção, campo, parágrafo e documento) |
+| Implementações concretas | `FormatoTexto`, `FormatoHtml` |
+
+`Comprovante` recebe um `FormatoComprovante` no construtor e só chama as operações da interface. Ele nunca sabe se
+está gerando texto ou HTML. No `OrdemServicoService`, a ponte é montada em uma linha:
+`tipo.criar(formato.implementacao())`.
+
+**Exemplo no projeto:**
+
+```http
+GET /api/ordens-servico/1/comprovante?tipo=ENTREGA&formato=TEXTO
+GET /api/ordens-servico/1/comprovante?tipo=ORCAMENTO&formato=HTML
+```
+
+O mesmo `ComprovanteEntrega` gera texto para impressora térmica ou uma página HTML para imprimir no navegador. Em
+`ComprovanteTest`, um formato falso criado só para o teste comprova que a abstração funciona com qualquer
+implementação.
+
+**Vantagens:** 3 + 2 = 5 classes em vez de 6 combinações, e a diferença cresce a cada tipo ou formato novo. Um formato
+novo (PDF, Markdown) é uma única classe e não mexe em nenhum comprovante (aberto/fechado). Regras de negócio, como
+"entrega só com OS `ENTREGUE`", ficam na abstração, e detalhes técnicos, como o escape de HTML, ficam na
+implementação (responsabilidade única). Também permite escolher a implementação em tempo de execução, pelo
+parâmetro `formato`.
+
+**Limitações:** acrescenta interfaces e indireção, o que é exagero quando só existe uma dimensão de variação. A
+interface de implementação precisa ser o "mínimo comum" entre os formatos: recursos específicos de um deles, como
+tabelas no HTML, exigem ampliar a interface para todos. E é preciso identificar as duas dimensões logo no projeto,
+porque refatorar uma hierarquia já misturada para o Bridge dá mais trabalho.
 
 ## Formato de erro
 
@@ -241,6 +315,7 @@ src/main/java/br/edu/ifsertaope/assistencia/
 ├── model/        entidades JPA e enums
 ├── dto/          records de requisição e resposta
 ├── mapper/       conversão entre entidades e DTOs
+├── comprovante/  comprovantes da OS em texto e HTML (padrão Bridge)
 ├── exception/    exceções e handler global de erros
 └── config/       segurança (JWT e perfis), Singleton RelogioAssistencia e OpenAPI
 ```
