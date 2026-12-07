@@ -1,6 +1,8 @@
 package br.edu.ifsertaope.assistencia.controller;
 
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -24,6 +26,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -52,14 +55,31 @@ class SegurancaIntegrationTest {
         return Autenticacao.token(mockMvc, objectMapper, Autenticacao.GERENTE, Autenticacao.SENHA_GERENTE);
     }
 
-    private String criarUsuarioELogar(String perfil) throws Exception {
+    private record Conta(long id, String login) {
+    }
+
+    private Conta criarUsuario(String perfil) throws Exception {
         String login = perfil.toLowerCase() + SEQUENCIA.incrementAndGet();
-        enviar(post("/api/usuarios"), tokenGerente(), Map.of(
+        String resposta = enviar(post("/api/usuarios"), tokenGerente(), Map.of(
                 "nome", "Usuário " + perfil, "login", login, "senha", "senha-segura-123", "perfil", perfil))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.perfil").value(perfil))
-                .andExpect(jsonPath("$.senha").doesNotExist());
-        return Autenticacao.token(mockMvc, objectMapper, login, "senha-segura-123");
+                .andExpect(jsonPath("$.senha").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        Number id = JsonPath.read(resposta, "$.id");
+        return new Conta(id.longValue(), login);
+    }
+
+    private String criarUsuarioELogar(String perfil) throws Exception {
+        return Autenticacao.token(mockMvc, objectMapper, criarUsuario(perfil).login(), "senha-segura-123");
+    }
+
+    private ResultActions comToken(MockHttpServletRequestBuilder requisicao, String token) throws Exception {
+        return mockMvc.perform(requisicao.header(HttpHeaders.AUTHORIZATION, Autenticacao.bearer(token)));
+    }
+
+    private ResultActions login(String login, String senha) throws Exception {
+        return enviar(post("/api/auth/login"), null, Map.of("login", login, "senha", senha));
     }
 
     @Test
@@ -152,5 +172,116 @@ class SegurancaIntegrationTest {
                 "nome", "Outro gerente", "login", "Gerente", "senha", "senha-segura-123", "perfil", "GERENTE"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.mensagem").value("Já existe um usuário com este login."));
+    }
+
+    @Test
+    void meDevolveOUsuarioLogadoSemSenha() throws Exception {
+        Conta conta = criarUsuario("TECNICO");
+        String token = Autenticacao.token(mockMvc, objectMapper, conta.login(), "senha-segura-123");
+
+        comToken(get("/api/auth/me"), token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.login").value(conta.login()))
+                .andExpect(jsonPath("$.perfil").value("TECNICO"))
+                .andExpect(jsonPath("$.senhaHash").doesNotExist());
+    }
+
+    @Test
+    void trocarSenhaInvalidaTokensAntigos() throws Exception {
+        Conta conta = criarUsuario("ATENDENTE");
+        String tokenAntigo = Autenticacao.token(mockMvc, objectMapper, conta.login(), "senha-segura-123");
+
+        enviar(patch("/api/auth/senha"), tokenAntigo, Map.of("senhaAtual", "errada", "novaSenha", "nova-senha-456"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.mensagem").value("A senha atual não confere."));
+        enviar(patch("/api/auth/senha"), tokenAntigo,
+                Map.of("senhaAtual", "senha-segura-123", "novaSenha", "nova-senha-456"))
+                .andExpect(status().isNoContent());
+
+        comToken(get("/api/auth/me"), tokenAntigo)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.mensagem").value("Token inválido ou expirado. Faça login novamente."));
+        login(conta.login(), "senha-segura-123").andExpect(status().isUnauthorized());
+        String tokenNovo = Autenticacao.token(mockMvc, objectMapper, conta.login(), "nova-senha-456");
+        comToken(get("/api/auth/me"), tokenNovo).andExpect(status().isOk());
+    }
+
+    @Test
+    void usuarioDesativadoPerdeAcessoNaHora() throws Exception {
+        Conta conta = criarUsuario("ATENDENTE");
+        String token = Autenticacao.token(mockMvc, objectMapper, conta.login(), "senha-segura-123");
+        comToken(get("/api/clientes"), token).andExpect(status().isOk());
+
+        comToken(delete("/api/usuarios/{id}", conta.id()), tokenGerente()).andExpect(status().isNoContent());
+
+        comToken(get("/api/clientes"), token).andExpect(status().isUnauthorized());
+        login(conta.login(), "senha-segura-123").andExpect(status().isUnauthorized());
+        comToken(get("/api/usuarios/{id}", conta.id()), tokenGerente())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ativo").value(false));
+    }
+
+    @Test
+    void mudancaDePerfilValeNoTokenAtual() throws Exception {
+        Conta conta = criarUsuario("ATENDENTE");
+        String token = Autenticacao.token(mockMvc, objectMapper, conta.login(), "senha-segura-123");
+        Map<String, Object> cliente = Map.of("nome", "Cliente", "telefone", "1", "email", conta.login() + "@email.com");
+        enviar(post("/api/clientes"), token, cliente).andExpect(status().isCreated());
+
+        enviar(put("/api/usuarios/{id}", conta.id()), tokenGerente(),
+                Map.of("nome", "Agora técnico", "perfil", "TECNICO"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.perfil").value("TECNICO"));
+
+        enviar(post("/api/clientes"), token, Map.of("nome", "Outro", "telefone", "1", "email", "x" + conta.login() + "@email.com"))
+                .andExpect(status().isForbidden());
+        enviar(put("/api/ordens-servico/999999"), token, Map.of("laudoTecnico", "Laudo"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void cincoErrosBloqueiamEGerenteDesbloqueia() throws Exception {
+        Conta conta = criarUsuario("TECNICO");
+        for (int tentativa = 1; tentativa < 5; tentativa++) {
+            login(conta.login(), "senha-errada")
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.mensagem").value("Login ou senha inválidos."));
+        }
+        login(conta.login(), "senha-errada")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.mensagem").value(startsWith("Conta bloqueada após 5")));
+        login(conta.login(), "senha-segura-123")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.mensagem").value(startsWith("Conta bloqueada")));
+        comToken(get("/api/usuarios/{id}", conta.id()), tokenGerente())
+                .andExpect(jsonPath("$.bloqueadoAte", notNullValue()));
+
+        enviar(put("/api/usuarios/{id}", conta.id()), tokenGerente(),
+                Map.of("nome", "Técnico", "perfil", "TECNICO"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bloqueadoAte").doesNotExist());
+        login(conta.login(), "senha-segura-123").andExpect(status().isOk());
+    }
+
+    @Test
+    void gerenteNaoDesativaAPropriaConta() throws Exception {
+        String token = tokenGerente();
+        String eu = comToken(get("/api/auth/me"), token).andReturn().getResponse().getContentAsString();
+        Number id = JsonPath.read(eu, "$.id");
+
+        comToken(delete("/api/usuarios/{id}", id.longValue()), token)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.mensagem").value(
+                        "Você não pode desativar a própria conta nem remover o próprio perfil de gerente."));
+    }
+
+    @Test
+    void somenteGerenteAcessaUsuariosPorId() throws Exception {
+        Conta conta = criarUsuario("ATENDENTE");
+        String atendente = Autenticacao.token(mockMvc, objectMapper, conta.login(), "senha-segura-123");
+
+        comToken(get("/api/usuarios/{id}", conta.id()), atendente).andExpect(status().isForbidden());
+        comToken(delete("/api/usuarios/{id}", conta.id()), atendente).andExpect(status().isForbidden());
+        comToken(get("/api/usuarios/{id}", 999999), tokenGerente()).andExpect(status().isNotFound());
     }
 }
