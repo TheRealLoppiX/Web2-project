@@ -6,7 +6,6 @@ import java.util.List;
 import br.edu.ifsertaope.assistencia.exception.RegraNegocioException;
 import br.edu.ifsertaope.assistencia.model.OrdemServico;
 
-/** Abstração refinada: orçamento com o laudo técnico e o valor, para o cliente aprovar. */
 public class ComprovanteOrcamento extends Comprovante {
 
     public ComprovanteOrcamento(FormatoComprovante formato) {

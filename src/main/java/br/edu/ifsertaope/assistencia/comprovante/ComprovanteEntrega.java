@@ -8,7 +8,6 @@ import br.edu.ifsertaope.assistencia.model.OrdemServico;
 import br.edu.ifsertaope.assistencia.model.StatusOrdemServico;
 import br.edu.ifsertaope.assistencia.model.Tecnico;
 
-/** Abstração refinada: termo de entrega assinado pelo cliente ao retirar o equipamento. */
 public class ComprovanteEntrega extends Comprovante {
 
     public ComprovanteEntrega(FormatoComprovante formato) {

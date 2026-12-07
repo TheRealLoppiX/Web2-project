@@ -4,7 +4,6 @@ import java.util.List;
 
 import br.edu.ifsertaope.assistencia.model.OrdemServico;
 
-/** Abstração refinada: comprovante entregue ao cliente quando o equipamento dá entrada na assistência. */
 public class ComprovanteAbertura extends Comprovante {
 
     public ComprovanteAbertura(FormatoComprovante formato) {

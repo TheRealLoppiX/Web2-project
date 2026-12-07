@@ -1,6 +1,5 @@
 package br.edu.ifsertaope.assistencia.comprovante;
 
-/** Tipos de comprovante aceitos pela API; cada um cria a abstração refinada ligada ao formato escolhido. */
 public enum TipoComprovante {
 
     ABERTURA {

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.http.MediaType;
 
 import br.edu.ifsertaope.assistencia.exception.RegraNegocioException;
 import br.edu.ifsertaope.assistencia.model.Cliente;
@@ -82,7 +81,7 @@ class ComprovanteTest {
                 .contains("Técnico responsável: João Pereira\n")
                 .contains("Valor total: R$ 1.500,00\n")
                 .contains("Entregue em: 11/11/2026 16:15\n");
-        assertThat(new FormatoTexto().tipoConteudo().isCompatibleWith(MediaType.TEXT_PLAIN)).isTrue();
+        assertThat(new FormatoTexto().tipoConteudo()).isEqualTo("text/plain;charset=UTF-8");
     }
 
     @Test
@@ -97,7 +96,7 @@ class ComprovanteTest {
                 .contains("<p><strong>Defeito relatado:</strong> "
                         + "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; tela</p>")
                 .doesNotContain("<script>");
-        assertThat(new FormatoHtml().tipoConteudo().isCompatibleWith(MediaType.TEXT_HTML)).isTrue();
+        assertThat(new FormatoHtml().tipoConteudo()).isEqualTo("text/html;charset=UTF-8");
     }
 
     @Test
@@ -105,8 +104,8 @@ class ComprovanteTest {
         List<String> chamadas = new ArrayList<>();
         FormatoComprovante formatoDeTeste = new FormatoComprovante() {
             @Override
-            public MediaType tipoConteudo() {
-                return MediaType.APPLICATION_JSON;
+            public String tipoConteudo() {
+                return "application/json";
             }
 
             @Override

@@ -8,19 +8,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-import org.springframework.http.MediaType;
-
 import br.edu.ifsertaope.assistencia.mapper.EquipamentoMapper;
 import br.edu.ifsertaope.assistencia.model.Cliente;
 import br.edu.ifsertaope.assistencia.model.Equipamento;
 import br.edu.ifsertaope.assistencia.model.OrdemServico;
 
-/**
- * Padrão Bridge – lado da <b>abstração</b>.
- * <p>
- * Decide <i>o que</i> o comprovante contém (cabeçalho comum e detalhes de cada tipo) e delega <i>como</i> isso é
- * desenhado à implementação {@link FormatoComprovante} que recebe no construtor. O campo {@code formato} é a ponte.
- */
 public abstract class Comprovante {
 
     private static final DateTimeFormatter DATA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
@@ -54,7 +46,7 @@ public abstract class Comprovante {
         return formato.documento(titulo(), corpo);
     }
 
-    public MediaType tipoConteudo() {
+    public String tipoConteudo() {
         return formato.tipoConteudo();
     }
 

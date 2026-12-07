@@ -1,18 +1,12 @@
 package br.edu.ifsertaope.assistencia.comprovante;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-import org.springframework.http.MediaType;
-
-/** Implementação concreta do Bridge: comprovante em texto puro, pronto para impressora térmica ou terminal. */
 public class FormatoTexto implements FormatoComprovante {
 
-    private static final MediaType TEXTO_UTF8 = new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
-
     @Override
-    public MediaType tipoConteudo() {
-        return TEXTO_UTF8;
+    public String tipoConteudo() {
+        return "text/plain;charset=UTF-8";
     }
 
     @Override

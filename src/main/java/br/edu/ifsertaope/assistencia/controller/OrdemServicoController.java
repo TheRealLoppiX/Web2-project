@@ -6,6 +6,7 @@ import java.util.List;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -102,6 +103,6 @@ public class OrdemServicoController {
             @RequestParam TipoComprovante tipo,
             @RequestParam(defaultValue = "TEXTO") TipoFormato formato) {
         ComprovanteEmitido comprovante = ordemServicoService.emitirComprovante(id, tipo, formato);
-        return ResponseEntity.ok().contentType(comprovante.tipoConteudo()).body(comprovante.conteudo());
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(comprovante.tipoConteudo())).body(comprovante.conteudo());
     }
 }
