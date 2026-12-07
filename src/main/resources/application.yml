@@ -34,6 +34,9 @@ seguranca:
   jwt:
     segredo: ${JWT_SECRET:}
     expiracao: ${JWT_EXPIRACAO:8h}
+  login:
+    max-tentativas: ${LOGIN_MAX_TENTATIVAS:5}
+    bloqueio: ${LOGIN_BLOQUEIO:15m}
   administrador:
     nome: ${ADMIN_NOME:Gerente}
     login: ${ADMIN_LOGIN:gerente}

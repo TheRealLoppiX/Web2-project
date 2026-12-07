@@ -20,8 +20,6 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -38,8 +36,8 @@ public class SecurityConfig {
     private static final String GERENTE = "GERENTE";
 
     @Bean
-    public SecurityFilterChain filtroDeSeguranca(HttpSecurity http, RespostaErroSeguranca respostaErro)
-            throws Exception {
+    public SecurityFilterChain filtroDeSeguranca(HttpSecurity http, RespostaErroSeguranca respostaErro,
+            ConversorTokenUsuario conversorToken) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -61,7 +59,7 @@ public class SecurityConfig {
                         .hasAnyRole(ATENDENTE, TECNICO, GERENTE)
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(servidor -> servidor
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(conversorDePerfis()))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(conversorToken))
                         .authenticationEntryPoint(respostaErro)
                         .accessDeniedHandler(respostaErro))
                 .exceptionHandling(excecoes -> excecoes
@@ -87,15 +85,6 @@ public class SecurityConfig {
                 .build();
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(AutenticacaoService.EMISSOR));
         return decoder;
-    }
-
-    private static JwtAuthenticationConverter conversorDePerfis() {
-        JwtGrantedAuthoritiesConverter perfis = new JwtGrantedAuthoritiesConverter();
-        perfis.setAuthoritiesClaimName(AutenticacaoService.CLAIM_PERFIL);
-        perfis.setAuthorityPrefix("ROLE_");
-        JwtAuthenticationConverter conversor = new JwtAuthenticationConverter();
-        conversor.setJwtGrantedAuthoritiesConverter(perfis);
-        return conversor;
     }
 
     private static SecretKey chave(SegurancaProperties propriedades) {

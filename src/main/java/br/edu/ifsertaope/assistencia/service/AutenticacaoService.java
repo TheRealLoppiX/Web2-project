@@ -3,6 +3,7 @@ package br.edu.ifsertaope.assistencia.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -27,6 +28,9 @@ public class AutenticacaoService {
 
     public static final String EMISSOR = "api-pedidos-assistencia";
     public static final String CLAIM_PERFIL = "perfil";
+    public static final String CLAIM_VERSAO_CREDENCIAIS = "versao_credenciais";
+
+    private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm");
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
@@ -43,13 +47,44 @@ public class AutenticacaoService {
         this.clock = clock;
     }
 
+    @Transactional(noRollbackFor = CredenciaisInvalidasException.class)
     public TokenResponse login(LoginRequest request) {
+        Instant agora = clock.instant();
         Usuario usuario = usuarioRepository.findByLoginIgnoreCase(UsuarioMapper.normalizarLogin(request.login()))
                 .filter(Usuario::isAtivo)
-                .filter(encontrado -> passwordEncoder.matches(request.senha(), encontrado.getSenhaHash()))
                 .orElseThrow(CredenciaisInvalidasException::new);
 
-        Instant emissao = clock.instant();
+        if (usuario.estaBloqueado(agora)) {
+            throw new CredenciaisInvalidasException(mensagemDeBloqueio(usuario));
+        }
+        if (!passwordEncoder.matches(request.senha(), usuario.getSenhaHash())) {
+            registrarFalha(usuario, agora);
+        }
+        usuario.desbloquear();
+        return emitirToken(usuario, agora);
+    }
+
+    private void registrarFalha(Usuario usuario, Instant agora) {
+        SegurancaProperties.Login regras = propriedades.login();
+        int tentativas = usuario.getBloqueadoAte() == null ? usuario.getTentativasFalhas() + 1 : 1;
+        if (tentativas >= regras.maxTentativas()) {
+            usuario.setTentativasFalhas(0);
+            usuario.setBloqueadoAte(agora.plus(regras.bloqueio()));
+            throw new CredenciaisInvalidasException(mensagemDeBloqueio(usuario));
+        }
+        usuario.setTentativasFalhas(tentativas);
+        usuario.setBloqueadoAte(null);
+        throw new CredenciaisInvalidasException();
+    }
+
+    private String mensagemDeBloqueio(Usuario usuario) {
+        LocalDateTime liberacao = LocalDateTime.ofInstant(usuario.getBloqueadoAte(), clock.getZone());
+        return "Conta bloqueada após " + propriedades.login().maxTentativas()
+                + " tentativas de login inválidas. Tente novamente após " + liberacao.format(HORA)
+                + " ou peça ao gerente para desbloquear.";
+    }
+
+    private TokenResponse emitirToken(Usuario usuario, Instant emissao) {
         Instant expiracao = emissao.plus(propriedades.jwt().expiracao());
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(EMISSOR)
@@ -58,6 +93,7 @@ public class AutenticacaoService {
                 .expiresAt(expiracao)
                 .claim(CLAIM_PERFIL, usuario.getPerfil().name())
                 .claim("nome", usuario.getNome())
+                .claim(CLAIM_VERSAO_CREDENCIAIS, usuario.getVersaoCredenciais())
                 .build();
         JwsHeader cabecalho = JwsHeader.with(MacAlgorithm.HS256).build();
         String token = jwtEncoder.encode(JwtEncoderParameters.from(cabecalho, claims)).getTokenValue();

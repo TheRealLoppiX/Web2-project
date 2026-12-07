@@ -1,5 +1,9 @@
 package br.edu.ifsertaope.assistencia.model;
 
+import java.time.Instant;
+
+import org.hibernate.annotations.ColumnDefault;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -32,6 +36,50 @@ public class Usuario {
 
     @Column(nullable = false)
     private boolean ativo = true;
+
+    @ColumnDefault("0")
+    @Column(name = "tentativas_falhas", nullable = false)
+    private int tentativasFalhas;
+
+    @Column(name = "bloqueado_ate")
+    private Instant bloqueadoAte;
+
+    @ColumnDefault("0")
+    @Column(name = "versao_credenciais", nullable = false)
+    private int versaoCredenciais;
+
+    public boolean estaBloqueado(Instant momento) {
+        return bloqueadoAte != null && momento.isBefore(bloqueadoAte);
+    }
+
+    public void desbloquear() {
+        tentativasFalhas = 0;
+        bloqueadoAte = null;
+    }
+
+    public int getTentativasFalhas() {
+        return tentativasFalhas;
+    }
+
+    public void setTentativasFalhas(int tentativasFalhas) {
+        this.tentativasFalhas = tentativasFalhas;
+    }
+
+    public Instant getBloqueadoAte() {
+        return bloqueadoAte;
+    }
+
+    public void setBloqueadoAte(Instant bloqueadoAte) {
+        this.bloqueadoAte = bloqueadoAte;
+    }
+
+    public int getVersaoCredenciais() {
+        return versaoCredenciais;
+    }
+
+    public void renovarCredenciais() {
+        versaoCredenciais++;
+    }
 
     public Long getId() {
         return id;
