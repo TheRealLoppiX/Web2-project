@@ -11,7 +11,7 @@ import br.edu.ifsertaope.assistencia.config.RelogioAssistencia;
 public class Application {
 
     public static void main(String[] args) {
-        TimeZone.setDefault(TimeZone.getTimeZone(RelogioAssistencia.FUSO_HORARIO));
+        TimeZone.setDefault(TimeZone.getTimeZone(RelogioAssistencia.getInstancia().fusoHorario()));
         SpringApplication.run(Application.class, args);
     }
 }

@@ -1,16 +1,24 @@
 package br.edu.ifsertaope.assistencia.config;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 
-public final class RelogioAssistencia {
+public final class RelogioAssistencia implements Serializable {
 
-    public static final ZoneId FUSO_HORARIO = ZoneId.of("America/Recife");
+    @Serial
+    private static final long serialVersionUID = 1L;
 
-    private final Clock clock;
+    private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Recife");
+
+    private final transient Clock clock;
 
     private RelogioAssistencia() {
+        if (Instancia.UNICA != null) {
+            throw new IllegalStateException(
+                    "RelogioAssistencia é um Singleton: use RelogioAssistencia.getInstancia().");
+        }
         this.clock = Clock.tickSeconds(FUSO_HORARIO);
     }
 
@@ -22,8 +30,18 @@ public final class RelogioAssistencia {
         return clock;
     }
 
-    public LocalDateTime agora() {
-        return LocalDateTime.now(clock);
+    public ZoneId fusoHorario() {
+        return clock.getZone();
+    }
+
+    @Override
+    protected Object clone() throws CloneNotSupportedException {
+        throw new CloneNotSupportedException("RelogioAssistencia é um Singleton e não pode ser clonado.");
+    }
+
+    @Serial
+    private Object readResolve() {
+        return getInstancia();
     }
 
     private static final class Instancia {
