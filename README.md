@@ -67,6 +67,7 @@ que está no `.gitignore`; troque os valores de exemplo antes de usar fora da sa
 | `JWT_SECRET` | Segredo de assinatura dos tokens; obrigatório, com pelo menos 32 caracteres |
 | `JWT_EXPIRACAO` | Validade do token (padrão `8h`) |
 | `ADMIN_LOGIN`, `ADMIN_PASSWORD` | Gerente criado na primeira execução, quando ainda não há usuários |
+| `LOGIN_MAX_TENTATIVAS`, `LOGIN_BLOQUEIO` | Tentativas de login erradas seguidas antes do bloqueio (padrão `5`) e duração do bloqueio (padrão `15m`) |
 
 Dentro do Docker Compose, a API se conecta ao banco pelo nome do serviço (`postgres`), então `DB_URL` do `.env` não é
 usada por ela.
@@ -95,7 +96,15 @@ GET /api/ordens-servico
 Authorization: Bearer <token>
 ```
 
-No Swagger, use o botão **Authorize** com o token. A API não guarda sessão: cada requisição é validada pelo token.
+No Swagger, use o botão **Authorize** com o token. A API não guarda sessão: cada requisição é validada pelo token e
+o usuário é conferido no banco. Por isso:
+
+- usuário desativado perde o acesso na hora, mesmo com o token ainda dentro da validade;
+- mudança de perfil feita pelo gerente vale no token atual, sem novo login;
+- trocar a senha (`PATCH /api/auth/senha`) invalida todos os tokens emitidos antes;
+- após 5 logins errados seguidos a conta fica bloqueada por 15 minutos; o gerente desbloqueia ao atualizar o usuário.
+
+`GET /api/auth/me` devolve os dados do usuário logado.
 
 | Operação | Atendente | Técnico | Gerente |
 |----------|:---------:|:-------:|:-------:|
@@ -106,7 +115,8 @@ No Swagger, use o botão **Authorize** com o token. A API não guarda sessão: c
 | Registrar laudo, serviços e valor (`PUT` da OS) | | ✔ | ✔ |
 | Atribuir técnico à OS | | | ✔ |
 | Alterar status da OS | ✔ | ✔ | ✔ |
-| Gerenciar usuários (`/api/usuarios`) | | | ✔ |
+| Consultar os próprios dados e trocar a própria senha | ✔ | ✔ | ✔ |
+| Gerenciar usuários (`/api/usuarios`): cadastrar, alterar, desativar e desbloquear | | | ✔ |
 
 ### Testes automatizados
 
@@ -117,10 +127,11 @@ ver o resultado completo:
 docker compose build --no-cache --progress=plain api
 ```
 
-São os testes unitários (JUnit 5 e Mockito) dos services e do enum de transições de status, cobrindo as regras
-RN-01 a RN-10, do login JWT, do Singleton e do Bridge, e os testes de integração com H2 em memória e MockMvc, que percorrem o
-fluxo cliente → equipamento → OS até `ENTREGUE`, verificam uma transição inválida retornando 422 e as respostas 401 e
-403 por perfil. Os testes não precisam do PostgreSQL nem das variáveis de ambiente.
+São 127 testes: unitários (JUnit 5 e Mockito) dos services, do enum de transições de status, do login JWT com
+bloqueio, da gestão de usuários, de cada garantia do Singleton e do Bridge, e de integração com H2 em memória e
+MockMvc, que percorrem o fluxo cliente → equipamento → OS até `ENTREGUE`, verificam uma transição inválida retornando
+422, as respostas 401 e 403 por perfil, a troca de senha invalidando tokens, o corte de acesso de usuário desativado e o
+bloqueio por tentativas. Os testes não precisam do PostgreSQL nem das variáveis de ambiente.
 
 ## Endpoints
 
@@ -131,6 +142,11 @@ Todas as listagens são paginadas com os parâmetros `page`, `size` (padrão 20)
 | POST | `/api/auth/login` | Autentica e devolve o token JWT (público) |
 | POST | `/api/usuarios` | Cadastra usuário da equipe (gerente) |
 | GET | `/api/usuarios` | Lista usuários (gerente) |
+| GET | `/api/usuarios/{id}` | Consulta usuário, com o fim do bloqueio quando houver (gerente) |
+| PUT | `/api/usuarios/{id}` | Altera nome, perfil e situação e remove o bloqueio (gerente) |
+| DELETE | `/api/usuarios/{id}` | Desativa usuário; o acesso é cortado na hora (gerente) |
+| GET | `/api/auth/me` | Dados do usuário logado |
+| PATCH | `/api/auth/senha` | Troca a própria senha (`senhaAtual`, `novaSenha`) |
 | POST | `/api/clientes` | Cadastra cliente |
 | GET | `/api/clientes?nome=` | Lista clientes (filtro opcional por nome parcial) |
 | GET | `/api/clientes/{id}` | Consulta cliente |
@@ -194,6 +210,12 @@ validadas na camada de serviço:
 | RN-08 | OS em `ENTREGUE` ou `CANCELADO` não aceita alterações |
 | RN-09 | Técnico inativo não pode receber OS |
 | RN-10 | O valor total da OS não pode ser negativo |
+| RN-11 | Somente usuários ativos se autenticam, e cada operação exige o perfil indicado na tabela de permissões |
+| RN-12 | O login de usuário é único, sem diferenciar maiúsculas de minúsculas (409) |
+| RN-13 | O gerente não desativa nem remove o próprio perfil de gerente, e o sistema mantém ao menos um gerente ativo (422) |
+| RN-14 | A troca de senha exige a senha atual correta e uma nova diferente; os tokens anteriores deixam de valer |
+| RN-15 | Após 5 logins errados seguidos a conta fica bloqueada por 15 minutos |
+| RN-16 | O comprovante de orçamento exige laudo e valor; o de entrega, OS em `ENTREGUE` (422) |
 
 Ao entrar em `CONCLUIDO` e `ENTREGUE`, as datas de conclusão e de entrega são preenchidas automaticamente.
 
@@ -202,7 +224,7 @@ Ao entrar em `CONCLUIDO` e `ENTREGUE`, as datas de conclusão e de entrega são 
 | Padrão | Onde |
 |--------|------|
 | State | `StatusOrdemServico`: cada status define as transições permitidas e o efeito ao entrar nele |
-| Singleton | `RelogioAssistencia`: instância única (holder idiom, thread-safe) que fornece data e hora no fuso `America/Recife` |
+| Singleton | `RelogioAssistencia`: instância única (holder idiom, thread-safe), protegida contra reflexão, serialização e clonagem, que fornece data e hora no fuso `America/Recife` |
 | Bridge | Pacote `comprovante`: tipos de comprovante (abstração) separados dos formatos de saída (implementação) |
 | Repository | Interfaces `JpaRepository` do Spring Data |
 | DTO | Records de requisição e resposta, separados das entidades JPA |
@@ -217,14 +239,23 @@ Os dois padrões estudados em detalhe na atividade da disciplina são o Singleto
 define "agora" no fuso `America/Recife` não pode variar: se cada parte do código criasse o seu, datas de abertura,
 conclusão, histórico e erros poderiam sair em fusos ou precisões diferentes.
 
-**Funcionamento:** o construtor de `RelogioAssistencia` é privado, então ninguém fora da classe usa `new`. O único
-acesso é `getInstancia()`, que devolve a constante de uma classe interna (`Instancia.UNICA`). A JVM só carrega essa
-classe interna na primeira chamada e garante que a carga acontece uma vez, mesmo com várias threads. Isso é o
-*holder idiom*: inicialização preguiçosa e thread-safe sem `synchronized`.
+**Funcionamento:** a classe é `final` e o construtor é privado, então ninguém fora dela usa `new` nem cria
+subclasses. O único acesso é `getInstancia()`, que devolve a constante de uma classe interna (`Instancia.UNICA`). A JVM
+só carrega essa classe interna na primeira chamada e garante que a carga acontece uma vez, mesmo com várias threads.
+Isso é o *holder idiom*: inicialização preguiçosa e thread-safe sem `synchronized`. A implementação fecha também as
+três brechas clássicas do padrão:
 
-**Exemplo no projeto:** `ClockConfig` publica `RelogioAssistencia.getInstancia().clock()` como bean `Clock`, injetado em
-`OrdemServicoService` e no `GlobalExceptionHandler`. `RelogioAssistenciaTest` verifica que 100 chamadas concorrentes
-recebem a mesma instância.
+| Brecha | Proteção em `RelogioAssistencia` |
+|--------|----------------------------------|
+| Reflexão (`setAccessible(true)` no construtor) | O construtor confere `Instancia.UNICA` e lança `IllegalStateException` se a instância já existe |
+| Serialização (desserializar cria um objeto novo) | `readResolve()` devolve a instância única |
+| Clonagem | `clone()` lança `CloneNotSupportedException` |
+
+**Exemplo no projeto:** `Application` define o fuso padrão com `getInstancia().fusoHorario()`; `ClockConfig` publica
+`getInstancia().clock()` como bean `Clock`, injetado nos services, no tratamento de erros e na emissão dos tokens; e o
+`UsuarioMapper`, que não recebe injeção, consulta o Singleton para saber se um bloqueio ainda vale.
+`RelogioAssistenciaTest` tem um teste para cada garantia: mesma instância em 100 chamadas concorrentes, classe final com
+construtor privado, reflexão, serialização, clonagem, fuso e reaproveitamento pelo Spring.
 
 **Vantagens:** um ponto único de configuração (fuso e precisão); acesso global controlado; criação preguiçosa e segura
 entre threads.
@@ -254,7 +285,8 @@ mais três.
 | Implementações concretas | `FormatoTexto`, `FormatoHtml` |
 
 `Comprovante` recebe um `FormatoComprovante` no construtor e só chama as operações da interface. Ele nunca sabe se
-está gerando texto ou HTML. No `OrdemServicoService`, a ponte é montada em uma linha:
+está gerando texto ou HTML. O pacote `comprovante` não depende do Spring: o formato informa o tipo de conteúdo como
+texto e só o controller o converte para `MediaType`. No `OrdemServicoService`, a ponte é montada em uma linha:
 `tipo.criar(formato.implementacao())`.
 
 **Exemplo no projeto:**

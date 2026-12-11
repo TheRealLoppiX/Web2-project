@@ -21,10 +21,6 @@
   ],
   "tags": [
     {
-      "name": "Autenticação",
-      "description": "Login e emissão do token JWT"
-    },
-    {
       "name": "Técnicos",
       "description": "Equipe técnica da assistência"
     },
@@ -43,16 +39,115 @@
     {
       "name": "Clientes",
       "description": "Cadastro de clientes da assistência"
+    },
+    {
+      "name": "Autenticação",
+      "description": "Login, dados do usuário logado e troca de senha"
     }
   ],
   "paths": {
+    "/api/usuarios/{id}": {
+      "get": {
+        "tags": [
+          "Usuários"
+        ],
+        "summary": "Consulta usuário por id",
+        "operationId": "buscar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Usuários"
+        ],
+        "summary": "Altera nome, perfil e situação do usuário e remove o bloqueio de login",
+        "operationId": "atualizar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsuarioAtualizacaoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Usuários"
+        ],
+        "summary": "Desativa o usuário (exclusão lógica); o acesso é cortado imediatamente",
+        "operationId": "desativar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/tecnicos/{id}": {
       "get": {
         "tags": [
           "Técnicos"
         ],
         "summary": "Consulta técnico por id",
-        "operationId": "buscar",
+        "operationId": "buscar_1",
         "parameters": [
           {
             "name": "id",
@@ -82,7 +177,7 @@
           "Técnicos"
         ],
         "summary": "Atualiza técnico",
-        "operationId": "atualizar",
+        "operationId": "atualizar_1",
         "parameters": [
           {
             "name": "id",
@@ -122,7 +217,7 @@
           "Técnicos"
         ],
         "summary": "Desativa técnico (exclusão lógica)",
-        "operationId": "desativar",
+        "operationId": "desativar_1",
         "parameters": [
           {
             "name": "id",
@@ -147,7 +242,7 @@
           "Ordens de serviço"
         ],
         "summary": "Consulta OS por id",
-        "operationId": "buscar_1",
+        "operationId": "buscar_2",
         "parameters": [
           {
             "name": "id",
@@ -177,7 +272,7 @@
           "Ordens de serviço"
         ],
         "summary": "Registra laudo técnico, serviços executados e valor total",
-        "operationId": "atualizar_1",
+        "operationId": "atualizar_2",
         "parameters": [
           {
             "name": "id",
@@ -219,7 +314,7 @@
           "Equipamentos"
         ],
         "summary": "Consulta equipamento por id",
-        "operationId": "buscar_2",
+        "operationId": "buscar_3",
         "parameters": [
           {
             "name": "id",
@@ -249,7 +344,7 @@
           "Equipamentos"
         ],
         "summary": "Atualiza equipamento",
-        "operationId": "atualizar_2",
+        "operationId": "atualizar_3",
         "parameters": [
           {
             "name": "id",
@@ -314,7 +409,7 @@
           "Clientes"
         ],
         "summary": "Consulta cliente por id",
-        "operationId": "buscar_3",
+        "operationId": "buscar_4",
         "parameters": [
           {
             "name": "id",
@@ -344,7 +439,7 @@
           "Clientes"
         ],
         "summary": "Atualiza cliente",
-        "operationId": "atualizar_3",
+        "operationId": "atualizar_4",
         "parameters": [
           {
             "name": "id",
@@ -845,7 +940,7 @@
         "tags": [
           "Autenticação"
         ],
-        "summary": "Autentica o usuário e devolve o token JWT",
+        "summary": "Autentica o usuário e devolve o token JWT; bloqueia a conta após tentativas inválidas seguidas",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -956,6 +1051,30 @@
         }
       }
     },
+    "/api/auth/senha": {
+      "patch": {
+        "tags": [
+          "Autenticação"
+        ],
+        "summary": "Troca a senha do usuário logado; tokens emitidos antes deixam de valer",
+        "operationId": "alterarSenha",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlteracaoSenhaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/ordens-servico/{id}/historico": {
       "get": {
         "tags": [
@@ -984,6 +1103,64 @@
                   "items": {
                     "$ref": "#/components/schemas/HistoricoStatusResponse"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ordens-servico/{id}/comprovante": {
+      "get": {
+        "tags": [
+          "Ordens de serviço"
+        ],
+        "summary": "Emite comprovante de abertura, orçamento ou entrega em texto ou HTML (padrão Bridge)",
+        "operationId": "comprovante",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ABERTURA",
+                "ORCAMENTO",
+                "ENTREGA"
+              ]
+            }
+          },
+          {
+            "name": "formato",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "TEXTO",
+              "enum": [
+                "TEXTO",
+                "HTML"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1059,10 +1236,91 @@
           }
         }
       }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "Autenticação"
+        ],
+        "summary": "Consulta os dados do usuário logado",
+        "operationId": "eu",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "UsuarioAtualizacaoRequest": {
+        "type": "object",
+        "description": "Atualizar um usuário também zera as tentativas de login e remove o bloqueio",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "example": "Carla Souza",
+            "maxLength": 120,
+            "minLength": 0
+          },
+          "perfil": {
+            "type": "string",
+            "enum": [
+              "ATENDENTE",
+              "TECNICO",
+              "GERENTE"
+            ],
+            "example": "TECNICO"
+          },
+          "ativo": {
+            "type": "boolean",
+            "description": "Quando informado, reativa ou desativa o usuário",
+            "example": true
+          }
+        },
+        "required": [
+          "nome",
+          "perfil"
+        ]
+      },
+      "UsuarioResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "perfil": {
+            "type": "string",
+            "enum": [
+              "ATENDENTE",
+              "TECNICO",
+              "GERENTE"
+            ]
+          },
+          "ativo": {
+            "type": "boolean"
+          },
+          "bloqueadoAte": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "TecnicoAtualizacaoRequest": {
         "type": "object",
         "properties": {
@@ -1394,32 +1652,6 @@
           "senha"
         ]
       },
-      "UsuarioResponse": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "nome": {
-            "type": "string"
-          },
-          "login": {
-            "type": "string"
-          },
-          "perfil": {
-            "type": "string",
-            "enum": [
-              "ATENDENTE",
-              "TECNICO",
-              "GERENTE"
-            ]
-          },
-          "ativo": {
-            "type": "boolean"
-          }
-        }
-      },
       "TecnicoRequest": {
         "type": "object",
         "properties": {
@@ -1551,6 +1783,26 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "AlteracaoSenhaRequest": {
+        "type": "object",
+        "properties": {
+          "senhaAtual": {
+            "type": "string",
+            "example": "senha-atual-123",
+            "minLength": 1
+          },
+          "novaSenha": {
+            "type": "string",
+            "example": "nova-senha-456",
+            "maxLength": 72,
+            "minLength": 8
+          }
+        },
+        "required": [
+          "novaSenha",
+          "senhaAtual"
         ]
       },
       "PaginaResponseUsuarioResponse": {
